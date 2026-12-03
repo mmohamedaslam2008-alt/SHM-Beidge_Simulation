@@ -458,6 +458,18 @@
   };
   let targetF = F0, f = F0, phase = 0;
 
+  let lastRemoteSyncAt = 0;
+  function pushBridgeTelemetry(payload) {
+    const now = performance.now();
+    if (now - lastRemoteSyncAt < 500) return;
+    lastRemoteSyncAt = now;
+    if (typeof window.sendBridgeData === 'function') {
+      window.sendBridgeData(payload);
+    } else if (typeof sendBridgeData === 'function') {
+      sendBridgeData(payload);
+    }
+  }
+
   const presetsEl = document.getElementById('presets');
   if (presetsEl) {
     presetsEl.addEventListener('click', e => {
@@ -486,6 +498,13 @@
     if (ui.h) ui.h.textContent = shi.toFixed(1) + ' %';
     if (ui.tag) { ui.tag.textContent = st.t; ui.tag.style.color = st.css; }
     if (ui.alert) ui.alert.classList.toggle('on', shi < 65);
+    pushBridgeTelemetry({
+      freq: Number(f.toFixed(2)),
+      shift: Number(shift.toFixed(2)),
+      stiffness: Number(stiff.toFixed(3)),
+      shi: Number(shi.toFixed(2)),
+      status: st.t
+    });
     return st;
   }
 
