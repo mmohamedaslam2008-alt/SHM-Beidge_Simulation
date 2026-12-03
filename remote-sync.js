@@ -1,6 +1,6 @@
 (() => {
   // mobile-alert.html-ல போட்ட அதே Firebase DB URL இங்கேயும் போடுங்க (முடிவில் / இல்லாமல்):
-  const DB_URL = "https://YOUR-PROJECT-ID-default-rtdb.firebaseio.com";
+  const DB_URL = "https://shm-bridge-simulation-default-rtdb.asia-southeast1.firebasedatabase.app/:null";
   const LOCAL_KEY = "shm_telemetry_latest";
   const F0 = 20.0;
   const remoteOn = !DB_URL.includes("YOUR-PROJECT-ID");
