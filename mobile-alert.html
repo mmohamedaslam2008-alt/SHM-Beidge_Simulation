@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BridgeGuard — Mobile Alert</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { min-height: 100vh; display: flex; justify-content: center; padding: 16px; color: #f1f5f9;
+         background: radial-gradient(circle at top, #172232, #0b1017 65%) fixed; }
+  body.critical { background: radial-gradient(circle at top, #4a1114, #140709 70%) fixed; }
+  .app { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 12px; }
+  .card { background: #131b26; border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 14px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  h1 { font-size: 1.05rem; color: #38bdf8; }
+  h2 { font-size: .85rem; }
+  .muted { font-size: .75rem; color: #94a3b8; }
+  button { cursor: pointer; font-weight: 700; border-radius: 99px; padding: 10px 14px; font-size: .78rem;
+           border: 1px solid #38bdf877; background: #38bdf822; color: #7dd3fc; }
+  button.on { border-color: #22c55e88; background: #22c55e2e; color: #86efac; }
+  .banner { background: #dc2626; padding: 12px; border-radius: 12px; font-weight: 700; font-size: .9rem; }
+  .hero { text-align: center; padding: 20px 14px; }
+  .badge { display: inline-block; padding: 6px 14px; border-radius: 99px; font-size: .78rem; font-weight: 800;
+           background: #64748b33; color: #cbd5e1; }
+  .badge.ok { background: #22c55e29; color: #4ade80; }
+  .badge.warn { background: #f59e0b29; color: #fbbf24; }
+  .badge.crit { background: #ef44443d; color: #fca5a5; animation: pulse .8s infinite alternate; }
+  @keyframes pulse { to { opacity: .55; } }
+  @media (prefers-reduced-motion: reduce) { .badge.crit { animation: none; } }
+  .freq { font-size: 3rem; font-weight: 800; margin: 10px 0 4px; }
+  #silenceBtn { margin-top: 12px; width: 100%; border-color: #ef444488; background: #ef44442e; color: #fecaca; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .grid .card { text-align: center; padding: 12px 6px; }
+  .grid strong { display: block; margin-top: 4px; }
+  #log { list-style: none; max-height: 220px; overflow-y: auto; margin-top: 8px; font-size: .76rem; }
+  #log li { padding: 6px 0; border-top: 1px solid rgba(255,255,255,.07); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="card row">
+    <div>
+      <h1>BridgeGuard Mobile Alert</h1>
+      <div id="syncStatus" class="muted" role="status">Connecting…</div>
+    </div>
+    <button id="buzzerBtn" type="button" aria-pressed="false">🔇 Enable Buzzer</button>
+  </header>
+
+  <div id="alertBanner" class="banner" role="alert" hidden>
+    🚨 CRITICAL ALERT! Resonance drop detected. Inspect bridge immediately!
+  </div>
+
+  <section class="card hero">
+    <span id="statusBadge" class="badge">NO DATA</span>
+    <div id="freqVal" class="freq">-- Hz</div>
+    <div class="muted">Natural frequency</div>
+    <p id="msgBox" class="muted" style="margin-top:10px">Waiting for live data from dashboard…</p>
+    <button id="silenceBtn" type="button" hidden>Silence Buzzer</button>
+  </section>
+
+  <section class="grid">
+    <div class="card"><span class="muted">Freq Shift</span><strong id="shiftVal">--</strong></div>
+    <div class="card"><span class="muted">Stiffness kd/k</span><strong id="stiffVal">--</strong></div>
+    <div class="card"><span class="muted">Health Index</span><strong id="shiVal">--</strong></div>
+  </section>
+  <div id="updatedAt" class="muted" style="text-align:center">No update received yet</div>
+
+  <section class="card">
+    <div class="row"><h2>Event Log</h2><button id="clearLog" type="button">Clear</button></div>
+    <ul id="log"></ul>
+  </section>
+</main>
+
+<script>
+(() => {
+  // Paste your Firebase Realtime Database URL here (no trailing slash).
+  const DB_URL = "https://YOUR-PROJECT-ID-default-rtdb.firebaseio.com";
+  const LOCAL_KEY = "shm_telemetry_latest";
+  const F0 = 20.0;          // healthy baseline frequency (Hz)
+  const POLL_MS = 800;
+  const STALE_MS = 10000;   // only used if the data carries a timestamp
+
+  const $ = id => document.getElementById(id);
+  const remoteOn = !DB_URL.includes("YOUR-PROJECT-ID");
+  const seen = {};          // last raw value per source, so old data never overrides new
+  let audioCtx = null, buzzerOn = false, silenced = false, timer = null;
+  let level = null, dataTime = null, link = "";
+
+  function log(text) {
+    const li = document.createElement("li");
+    li.textContent = new Date().toLocaleTimeString() + " — " + text;
+    $("log").prepend(li);
+    while ($("log").children.length > 30) $("log").lastChild.remove();
+  }
+
+  function setLink(text) {
+    $("syncStatus").textContent = text;
+    if (text !== link) { link = text; log(text); }
+  }
+
+  // ---------- Buzzer ----------
+  function beep() {
+    if (!audioCtx) return;
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain(), t = audioCtx.currentTime;
+    osc.type = "square";
+    osc.frequency.value = 900;
+    gain.gain.setValueAtTime(0.16, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + 0.3);
+    if (navigator.vibrate) navigator.vibrate(200);
+  }
+
+  function updateBuzzer() {
+    const critical = level === "crit";
+    const shouldRing = critical && buzzerOn && !silenced;
+    if (shouldRing && !timer) { beep(); timer = setInterval(beep, 700); }
+    if (!shouldRing && timer) { clearInterval(timer); timer = null; }
+    $("silenceBtn").hidden = !shouldRing;
+  }
+
+  $("buzzerBtn").addEventListener("click", () => {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return log("Sound is not supported in this browser");
+    audioCtx = audioCtx || new Ctx();
+    audioCtx.resume();
+    buzzerOn = !buzzerOn;
+    silenced = false;
+    $("buzzerBtn").textContent = buzzerOn ? "🔊 Buzzer On" : "🔇 Enable Buzzer";
+    $("buzzerBtn").classList.toggle("on", buzzerOn);
+    $("buzzerBtn").setAttribute("aria-pressed", buzzerOn);
+    log(buzzerOn ? "Buzzer enabled" : "Buzzer disabled");
+    if (buzzerOn && level !== "crit") beep();
+    updateBuzzer();
+  });
+
+  $("silenceBtn").addEventListener("click", () => {
+    silenced = true;
+    log("Alarm silenced");
+    updateBuzzer();
+  });
+
+  $("clearLog").addEventListener("click", () => $("log").replaceChildren());
+
+  // ---------- Telemetry ----------
+  const num = v => (v === null || v === undefined || v === "" || typeof v === "boolean" || !Number.isFinite(Number(v)))
+    ? null : Number(v);
+
+  // Accepts a plain frequency number or a telemetry object.
+  function render(input) {
+    const d = (input && typeof input === "object") ? input : { freq: input };
+    let f = num(d.freq);
+    const givenShi = num(d.shi);
+    if (f === null && givenShi !== null) f = F0 * Math.sqrt(Math.max(givenShi, 0) / 100);
+    if (f === null || f < 0) return;
+
+    const stiff = num(d.stiffness) ?? (f / F0) ** 2;
+    const shi = givenShi ?? Math.min(stiff * 100, 100);
+    const shift = num(d.shift) ?? (f - F0) / F0 * 100;
+    const given = String(d.status || "").toUpperCase();
+
+    const next = (shi < 65 || given.includes("CRITICAL")) ? "crit" : shi < 95 ? "warn" : "ok";
+    const label = next === "crit" ? "CRITICAL ALERT"
+      : d.status ? given
+      : shi >= 95 ? "HEALTHY" : shi >= 80 ? "MINOR SHIFT" : "MODERATE DAMAGE";
+    const message = d.message
+      || (next === "crit" ? "Critical resonance drop detected."
+        : shi >= 95 ? "Baseline resonance normal."
+        : shi >= 80 ? "Minor frequency shift. Monitoring continues."
+        : "Noticeable stiffness reduction. Structural check advised.");
+
+    $("freqVal").textContent = f.toFixed(1) + " Hz";
+    $("stiffVal").textContent = stiff.toFixed(3);
+    $("shiVal").textContent = shi.toFixed(1) + "%";
+    $("shiftVal").textContent = shift.toFixed(1) + "%";
+    $("statusBadge").textContent = label;
+    $("statusBadge").className = "badge " + next;
+    $("msgBox").textContent = message;
+    $("alertBanner").hidden = next !== "crit";
+    document.body.classList.toggle("critical", next === "crit");
+
+    dataTime = num(d.timestamp);
+    $("updatedAt").textContent = "Last change: " + new Date(dataTime ?? Date.now()).toLocaleTimeString();
+
+    if (next !== level) {
+      log(`${label}: ${f.toFixed(1)} Hz, SHI ${shi.toFixed(1)}%`);
+      silenced = false;   // a new critical episode rings again
+      level = next;
+    }
+    updateBuzzer();
+  }
+
+  // Render only when this source's value has changed.
+  function accept(source, value) {
+    if (value === null || value === undefined) return false;
+    const raw = JSON.stringify(value);
+    if (seen[source] === raw) return false;
+    seen[source] = raw;
+    render(value);
+    return true;
+  }
+
+  function readLocal(raw) {
+    try {
+      raw = raw ?? localStorage.getItem(LOCAL_KEY);
+      if (raw) accept("local", JSON.parse(raw));
+    } catch (_) { /* storage blocked or bad JSON */ }
+  }
+
+  async function pollRemote() {
+    const ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), 4000);
+    try {
+      const res = await fetch(`${DB_URL}/shm.json`, { cache: "no-store", signal: ctrl.signal });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const shm = await res.json() || {};
+      // "latest" (object) takes priority; "frequency" (number) is used when it is what changed.
+      const usedLatest = accept("latest", shm.latest);
+      if (usedLatest) seen.frequency = JSON.stringify(shm.frequency);
+      else accept("frequency", shm.frequency);
+
+      const hasData = shm.latest != null || shm.frequency != null;
+      const stale = dataTime !== null && Date.now() - dataTime > STALE_MS;
+      setLink(!hasData ? "Cloud connected, no data yet"
+        : stale ? "⚠️ Data is stale. Check the sender"
+        : "Cloud sync: connected");
+    } catch (err) {
+      setLink("⚠️ Cloud offline (" + (err.name === "AbortError" ? "timeout" : err.message) + "), retrying");
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function loop() {
+    readLocal();
+    if (remoteOn) await pollRemote();
+    else setLink("Local sync only (add Firebase DB_URL)");
+    setTimeout(loop, POLL_MS);   // next poll starts only after this one ends
+  }
+
+  window.addEventListener("storage", e => {
+    if (e.key === LOCAL_KEY && e.newValue) readLocal(e.newValue);
+  });
+
+  loop();
+})();
+</script>
+</body>
+</html>

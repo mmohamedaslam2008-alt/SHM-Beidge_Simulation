@@ -1,0 +1,166 @@
+:root {
+  color-scheme: light;
+  --bg: #f4f7fa;
+  --panel: rgba(255, 255, 255, .94);
+  --ink: #1c2026;
+  --muted: #6b7480;
+  --line: #dde3ea;
+  --ok: #2e8b57;
+  --warn: #d9961a;
+  --mod: #e0702b;
+  --crit: #d62d2d;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+html, body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  overflow: hidden;
+}
+
+#scene { position: fixed; inset: 0; }
+canvas { display: block; }
+
+/* Top bar with title, zoom buttons & next page link */
+#topbar {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  pointer-events: none;
+  z-index: 5;
+}
+
+#title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 7px 12px;
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(20, 30, 50, .06);
+}
+#title span { color: var(--muted); font-weight: 500; }
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.zoom-group {
+  display: inline-flex;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(20, 30, 50, .06);
+}
+.zoom-group button {
+  border: none;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  padding: 7px 11px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+.zoom-group button:last-child { border-right: none; font-size: 11px; font-weight: 600; }
+.zoom-group button:hover { background: #eef2f6; }
+
+.next-btn {
+  background: var(--ink);
+  color: #fff;
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 13px;
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(20, 30, 50, .12);
+  transition: opacity .15s;
+}
+.next-btn:hover { opacity: .88; }
+
+/* Bottom control + telemetry panel */
+#panel {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+  max-width: 560px;
+  margin: 0 auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px;
+  box-shadow: 0 6px 24px rgba(20, 30, 50, .12);
+  backdrop-filter: blur(6px);
+  z-index: 5;
+}
+
+#alert {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  background: var(--crit);
+  color: #fff;
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+#alert.on { display: flex; animation: pulse 1s infinite; }
+#alert i { width: 9px; height: 9px; border-radius: 50%; background: #fff; }
+@keyframes pulse { 50% { opacity: .55; } }
+
+.presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+.presets button {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 9px;
+  padding: 7px 2px;
+  font-size: 11px;
+  line-height: 1.25;
+  cursor: pointer;
+  font-family: inherit;
+}
+.presets button b { display: block; font-size: 13px; }
+.presets button.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+.telemetry { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.cell { background: #f4f7fa; border-radius: 9px; padding: 6px 7px; }
+.cell small { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.cell strong { font-size: 16px; font-variant-numeric: tabular-nums; }
+
+#status {
+  margin-top: 8px;
+  font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+}
+#statusTag { font-weight: 700; color: var(--ok); }
+
+@media (max-width: 480px) {
+  .cell strong { font-size: 14px; }
+  .presets button { font-size: 10px; }
+  #title span { display: none; }
+}
